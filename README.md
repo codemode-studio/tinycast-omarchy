@@ -73,7 +73,7 @@ clipboard history, emoji search, snippets, quicklinks and custom commands.
 Requires Omarchy 4.5+ and a Rust toolchain (`cargo`):
 
 ```sh
-omarchy plugin add https://github.com/donnes/tinycast-omarchy --enable
+omarchy plugin add https://github.com/codemode-studio/tinycast-omarchy --enable
 ```
 
 The first time it starts, Tinycast builds its helper from `core/` into `~/.cache/tinycast`. That

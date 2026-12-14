@@ -5,7 +5,7 @@
 set -euo pipefail
 
 marketplace=omacom/omarchy-plugin-marketplace
-repo=donnes/tinycast-omarchy
+repo=codemode-studio/tinycast-omarchy
 
 commit=$(gh api "repos/$repo/commits/main" --jq .sha)
 manifest=$(gh api "repos/$repo/contents/manifest.json?ref=$commit" -H "Accept: application/vnd.github.raw")

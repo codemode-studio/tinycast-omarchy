@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "author": "Donald",
   "license": "MIT",
-  "homepage": "https://github.com/donnes/tinycast-omarchy",
+  "homepage": "https://github.com/codemode-studio/tinycast-omarchy",
   "description": "A Tinycast-style launcher that replaces the Omarchy menu: apps, natural-language calculator, currency, stocks, time zones, clipboard, emoji, snippets, quicklinks, Quick AI and the Omarchy menu",
   "kinds": [
     "menu",
