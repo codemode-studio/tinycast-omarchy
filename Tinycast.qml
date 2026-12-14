@@ -874,7 +874,7 @@ Item {
       Util.execDetached(String(action.command))
       return
     case "update":
-      root.dismiss()
+      root.closeActions()
       root.script("update", [])
       return
     case "window":
@@ -1124,6 +1124,13 @@ Item {
     id: updateCheck
     command: [root.pluginDir + "/scripts/update", "check"]
     stdout: StdioCollector { onStreamFinished: root.updateAvailable = text.trim() === "available" }
+  }
+
+  FileView {
+    path: root.stateDir + "/update-check"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: if (!updateCheck.running) updateCheck.running = true
   }
 
   FileView {

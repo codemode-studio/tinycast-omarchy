@@ -29,7 +29,11 @@ state() {
 }
 
 notify() {
-  notify-send "$@" >/dev/null 2>&1 || true
+  if command -v omarchy-notification-send >/dev/null 2>&1; then
+    omarchy-notification-send -g 󰇚 --transient "$@" >/dev/null 2>&1 || true
+  else
+    notify-send "$@" >/dev/null 2>&1 || true
+  fi
 }
 
 if [[ ! -d $plugin/.git ]]; then
