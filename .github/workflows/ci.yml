@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check shell scripts
+        run: for script in scripts/*; do bash -n "$script"; done
+      - name: Run JavaScript tests
+        run: node --test tests/
+      - name: Run Rust tests
+        run: cargo +stable test --locked --manifest-path core/Cargo.toml
