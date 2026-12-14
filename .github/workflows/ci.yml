@@ -21,6 +21,6 @@ jobs:
       - name: Check shell scripts
         run: for script in scripts/*; do bash -n "$script"; done
       - name: Run JavaScript tests
-        run: node --test tests/
+        run: node --test tests/*.test.cjs
       - name: Run Rust tests
         run: cargo +stable test --locked --manifest-path core/Cargo.toml
