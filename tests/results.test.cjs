@@ -295,9 +295,38 @@ test("the widget strip leads the empty launcher and stays out of searches", () =
   assert.ok(searched.every((r) => r.type !== "widgets"))
 })
 
-test("widget slots skip widgets with nothing to show and close empty slots", () => {
-  const slots = [["now-playing"], ["ai-usage", "stocks"], ["clocks", "battery"]]
-  assert.deepEqual(R.visibleSlots(slots, { "ai-usage": true, clocks: true }), [["ai-usage"], ["clocks"]])
+test("the widget row skips widgets with nothing to show and disappears when hidden", () => {
+  const widgets = { slots: [{ id: "now-playing", span: 4 }, { id: "cpu", span: 6 }, { id: "battery", span: 3 }] }
+  assert.deepEqual(R.visibleWidgets(widgets, { cpu: true, battery: true }).map((s) => s.id), ["cpu", "battery"])
+  assert.deepEqual(R.visibleWidgets({ ...widgets, hidden: true }, { cpu: true, battery: true }), [])
+})
+
+test("placing, moving and resizing widgets stays within four widgets and the offered widths", () => {
+  let slots = []
+  for (const id of ["weather", "cpu", "memory", "network", "clocks"]) slots = R.placeWidget(slots, id)
+  assert.deepEqual(slots.map((s) => s.id), ["weather", "cpu", "memory", "network"])
+  assert.equal(R.placeWidget(R.removeWidget(slots, "cpu"), "weather").length, 3)
+  assert.deepEqual(R.moveWidget(slots, "memory", -1).map((s) => s.id), ["weather", "memory", "cpu", "network"])
+  assert.deepEqual(R.moveWidget(slots, "weather", -1).map((s) => s.id), ["weather", "cpu", "memory", "network"])
+  assert.equal(R.resizeWidget(slots, "cpu", 1)[1].span, 6)
+  const narrowest = R.resizeWidget(R.resizeWidget(slots, "cpu", -1), "cpu", -1)
+  assert.equal(narrowest[1].span, 3)
+})
+
+test("widget actions offer only the moves and widths that exist", () => {
+  const first = R.widgetActions("cpu", { index: 0, count: 3, span: 4 })
+  const titles = first.filter((a) => a.title).map((a) => a.title)
+  assert.deepEqual(titles, ["Open Activity", "Manage Widgets", "Move Right", "Shrink to 25%", "Grow to 50%", "Remove Widget"])
+  const widest = R.widgetActions("memory", { index: 2, count: 3, span: 12 }).map((a) => a.title)
+  assert.ok(widest.includes("Move Left") && !widest.includes("Move Right") && !widest.some((t) => /^Grow/.test(t)))
+  assert.equal(R.findShortcut(first, R.comboFor({ ctrl: true, key: "+" })).run.op, "resize")
+})
+
+test("weather pages through the next hours from the keyboard", () => {
+  const actions = R.widgetActions("weather", { pages: 4, index: 0, count: 1, span: 4 })
+  assert.equal(actions[0].title, "Next Hour")
+  assert.equal(R.findShortcut(actions, R.comboFor({ ctrl: true, shift: true, key: "↑" })).run.step, -1)
+  assert.equal(R.widgetActions("weather", { pages: 1, index: 0, count: 1, span: 4 })[0].title, "Manage Widgets")
 })
 
 test("Now Playing follows the playing player and ignores playerctld's proxy", () => {

@@ -145,14 +145,38 @@ impl Default for Features {
     }
 }
 
-pub const WIDGETS: &[&str] = &["now-playing", "ai-usage", "battery", "clocks", "weather", "stocks"];
-pub const WIDGET_SLOTS: usize = 3;
+pub const WIDGETS: &[&str] = &["now-playing", "ai-usage", "battery", "clocks", "weather", "stocks", "cpu", "memory", "network"];
+pub const MAX_WIDGETS: usize = 4;
+pub const ROW_SPAN: u8 = 12;
+pub const SPANS: &[u8] = &[3, 4, 6, 8, 9, 12];
+const DEFAULT_SPAN: u8 = 4;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Slot {
+    pub id: String,
+    #[serde(default = "default_span")]
+    pub span: u8,
+}
+
+fn default_span() -> u8 {
+    DEFAULT_SPAN
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredSlot {
+    Placed(Slot),
+    Stacked(Vec<String>),
+}
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Widgets {
-    #[serde(default = "default_slots")]
-    pub slots: Vec<Vec<String>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
+    #[serde(default = "default_slots", deserialize_with = "slots_or_stacks")]
+    pub slots: Vec<Slot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub clocks: Vec<String>,
     #[serde(default = "default_stocks")]
@@ -161,8 +185,25 @@ pub struct Widgets {
     pub location: String,
 }
 
-fn default_slots() -> Vec<Vec<String>> {
-    vec![vec!["now-playing".into()], vec!["ai-usage".into()], vec!["clocks".into(), "battery".into()]]
+fn default_slots() -> Vec<Slot> {
+    ["now-playing", "ai-usage", "clocks"].into_iter().map(|id| Slot { id: id.into(), span: DEFAULT_SPAN }).collect()
+}
+
+fn slots_or_stacks<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<Slot>, D::Error> {
+    let stored = Vec::<StoredSlot>::deserialize(deserializer)?;
+    if stored.iter().all(|slot| matches!(slot, StoredSlot::Placed(_))) {
+        return Ok(stored.into_iter().filter_map(|slot| if let StoredSlot::Placed(slot) = slot { Some(slot) } else { None }).collect());
+    }
+    let ids: Vec<String> = stored
+        .into_iter()
+        .flat_map(|slot| match slot {
+            StoredSlot::Placed(slot) => vec![slot.id],
+            StoredSlot::Stacked(ids) => ids,
+        })
+        .take(MAX_WIDGETS)
+        .collect();
+    let span = SPANS.iter().rev().copied().find(|span| *span as usize * ids.len() <= ROW_SPAN as usize).unwrap_or(SPANS[0]);
+    Ok(ids.into_iter().map(|id| Slot { id, span }).collect())
 }
 
 fn default_stocks() -> Vec<String> {
@@ -171,13 +212,13 @@ fn default_stocks() -> Vec<String> {
 
 impl Default for Widgets {
     fn default() -> Self {
-        Widgets { slots: default_slots(), clocks: Vec::new(), stocks: default_stocks(), location: String::new() }
+        Widgets { hidden: false, slots: default_slots(), clocks: Vec::new(), stocks: default_stocks(), location: String::new() }
     }
 }
 
 impl Widgets {
     pub fn placed(&self, id: &str) -> bool {
-        self.slots.iter().flatten().any(|placed| placed == id)
+        !self.hidden && self.slots.iter().any(|slot| slot.id == id)
     }
 }
 
@@ -329,11 +370,20 @@ pub fn validate(config: &Config) -> Result<(), String> {
             return Err("every command needs a name and something to run".into());
         }
     }
-    if config.widgets.slots.len() > WIDGET_SLOTS {
-        return Err(format!("widgets take at most {WIDGET_SLOTS} slots"));
+    let slots = &config.widgets.slots;
+    if slots.len() > MAX_WIDGETS {
+        return Err(format!("the launcher shows at most {MAX_WIDGETS} widgets"));
     }
-    if let Some(unknown) = config.widgets.slots.iter().flatten().find(|id| !WIDGETS.contains(&id.as_str())) {
-        return Err(format!("“{unknown}” is not a widget"));
+    for (index, slot) in slots.iter().enumerate() {
+        if !WIDGETS.contains(&slot.id.as_str()) {
+            return Err(format!("“{}” is not a widget", slot.id));
+        }
+        if slots[..index].iter().any(|earlier| earlier.id == slot.id) {
+            return Err(format!("“{}” is placed twice", slot.id));
+        }
+        if !SPANS.contains(&slot.span) {
+            return Err(format!("“{}” has a width Tinycast doesn't offer", slot.id));
+        }
     }
     Ok(())
 }
@@ -539,8 +589,29 @@ hidden = ["gpt-5.6-luna"]
         assert!(config.widgets.placed("now-playing"));
         assert!(!config.widgets.placed("weather") && !config.widgets.placed("stocks"));
         let mut bad = config.clone();
-        bad.widgets.slots[0].push("radar".into());
+        bad.widgets.slots[0].id = "radar".into();
         assert!(validate(&bad).unwrap_err().contains("radar"));
+    }
+
+    #[test]
+    fn stacked_widget_slots_from_older_releases_become_one_row() {
+        let raw = r#"
+[widgets]
+slots = [
+    ["now-playing"],
+    ["ai-usage"],
+    [
+    "clocks",
+    "battery",
+],
+]
+"#;
+        let config: Config = toml::from_str(raw).expect("old stacked slots still load");
+        let placed: Vec<(&str, u8)> = config.widgets.slots.iter().map(|slot| (slot.id.as_str(), slot.span)).collect();
+        assert_eq!(placed, [("now-playing", 3), ("ai-usage", 3), ("clocks", 3), ("battery", 3)]);
+        assert!(validate(&config).is_ok());
+        let back: Config = toml::from_str(&toml::to_string_pretty(&config).unwrap()).unwrap();
+        assert_eq!(back.widgets, config.widgets);
     }
 
     #[test]

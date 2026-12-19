@@ -575,10 +575,48 @@ function actionsFor(r, context) {
   return out
 }
 
-function visibleSlots(slots, available) {
+var WIDGET_SPANS = [3, 4, 6, 8, 9, 12]
+var MAX_WIDGETS = 4
+
+function visibleWidgets(widgets, available) {
+  if (!widgets || widgets.hidden) return []
+  return (widgets.slots || []).filter(function(slot) { return !!available[slot.id] })
+}
+
+function spanLabel(span) {
+  return Math.round(span / 12 * 100) + "%"
+}
+
+function nextSpan(span, step) {
+  var index = WIDGET_SPANS.indexOf(span)
+  if (index < 0) index = WIDGET_SPANS.indexOf(4)
+  return WIDGET_SPANS[index + step] || 0
+}
+
+function placeWidget(slots, id) {
+  var current = slots || []
+  if (current.length >= MAX_WIDGETS || current.some(function(slot) { return slot.id === id })) return current
+  return current.concat([{ id: id, span: 4 }])
+}
+
+function removeWidget(slots, id) {
+  return (slots || []).filter(function(slot) { return slot.id !== id })
+}
+
+function moveWidget(slots, id, step) {
+  var next = (slots || []).slice()
+  var from = next.findIndex(function(slot) { return slot.id === id })
+  var to = from + step
+  if (from < 0 || to < 0 || to >= next.length) return next
+  next.splice(to, 0, next.splice(from, 1)[0])
+  return next
+}
+
+function resizeWidget(slots, id, step) {
   return (slots || []).map(function(slot) {
-    return (slot || []).filter(function(id) { return !!available[id] })
-  }).filter(function(slot) { return slot.length > 0 })
+    var span = slot.id === id ? nextSpan(slot.span, step) : 0
+    return span ? { id: slot.id, span: span } : slot
+  })
 }
 
 function isProxyPlayer(player) {
@@ -597,14 +635,24 @@ function widgetActions(id, context) {
     out.push({ title: ctx.playing ? "Pause" : "Play", glyph: ctx.playing ? "󰏤" : "󰐊", keys: ["↵"], run: { type: "media", op: "toggle" } })
     out.push({ title: "Next Track", glyph: "󰒭", keys: ["Shift", "→"], run: { type: "media", op: "next" } })
     out.push({ title: "Previous Track", glyph: "󰒮", keys: ["Shift", "←"], run: { type: "media", op: "previous" } })
+  } else if (id === "weather" && ctx.pages > 1) {
+    out.push({ title: "Next Hour", glyph: "󰖕", keys: ["↵"], run: { type: "widget-page", step: 1 } })
+    out.push({ title: "Previous Page", glyph: "󰅃", keys: ["Ctrl", "Shift", "↑"], run: { type: "widget-page", step: -1 } })
+    out.push({ title: "Next Page", glyph: "󰅀", keys: ["Ctrl", "Shift", "↓"], run: { type: "widget-page", step: 1 } })
   } else if (id === "stocks" && ctx.symbol) {
     out.push({ title: "Open in Yahoo Finance", glyph: GLYPHS.open, keys: ["↵"], run: { type: "open", url: "https://finance.yahoo.com/quote/" + encodeURIComponent(ctx.symbol) } })
+  } else if (id === "cpu" || id === "memory" || id === "network") {
+    out.push({ title: "Open Activity", glyph: "󰓅", keys: ["↵"], run: { type: "run", command: "omarchy-launch-or-focus-tui btop" } })
   }
-  var manage = { title: "Manage Widgets", glyph: GLYPHS.widgets, keys: out.length > 0 ? [] : ["↵"], run: { type: "config", page: "widgets" } }
   if (out.length > 0) out.push({ type: "separator" })
-  else out.push(manage)
-  if (ctx.stacked) out.push({ title: "Next Widget in Slot", glyph: "󰁅", keys: ["Ctrl", "↓"], run: { type: "widget-flip" } })
-  if (out.indexOf(manage) < 0) out.push(manage)
+  out.push({ title: "Manage Widgets", glyph: GLYPHS.widgets, keys: out.length > 0 ? [] : ["↵"], run: { type: "config", page: "widgets" } })
+  if (ctx.index > 0) out.push({ title: "Move Left", glyph: "󰁍", keys: [], run: { type: "widget-layout", op: "move", step: -1 } })
+  if (ctx.index < ctx.count - 1) out.push({ title: "Move Right", glyph: "󰁔", keys: [], run: { type: "widget-layout", op: "move", step: 1 } })
+  var narrower = nextSpan(ctx.span, -1)
+  var wider = nextSpan(ctx.span, 1)
+  if (narrower) out.push({ title: "Shrink to " + spanLabel(narrower), glyph: "󰘕", keys: ["Ctrl", "-"], run: { type: "widget-layout", op: "resize", step: -1 } })
+  if (wider) out.push({ title: "Grow to " + spanLabel(wider), glyph: "󰘖", keys: ["Ctrl", "+"], run: { type: "widget-layout", op: "resize", step: 1 } })
+  out.push({ title: "Remove Widget", glyph: "󰆴", keys: [], destructive: true, run: { type: "widget-layout", op: "remove" } })
   return out
 }
 
@@ -914,7 +962,14 @@ if (typeof module !== "undefined") {
     comboFor: comboFor,
     findShortcut: findShortcut,
     primaryTitle: primaryTitle,
-    visibleSlots: visibleSlots,
+    WIDGET_SPANS: WIDGET_SPANS,
+    MAX_WIDGETS: MAX_WIDGETS,
+    visibleWidgets: visibleWidgets,
+    spanLabel: spanLabel,
+    placeWidget: placeWidget,
+    removeWidget: removeWidget,
+    moveWidget: moveWidget,
+    resizeWidget: resizeWidget,
     pickPlayer: pickPlayer,
     widgetActions: widgetActions
   }

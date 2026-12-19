@@ -51,10 +51,11 @@ reopen saved chats or continue in the terminal.
 
 <p align="center"><img src="docs/quick-ai.png" alt="Quick AI answer"></p>
 
-**Widgets.** A strip of cards above the empty search: Now Playing with track controls, AI usage
-limits, battery and clocks, plus opt-in weather and stocks. `↑` from the first result selects the
-strip, `←`/`→` moves between cards, `Enter` acts and `Shift+←`/`→` skips tracks. Search Manage
-Widgets to arrange them.
+**Widgets.** Up to four cards above the empty search, each at its own width: Now Playing with
+track controls, AI usage limits, world clocks, battery, CPU, memory and network charts, plus
+opt-in hourly weather and stocks. `↑` from the first result selects the row, `←`/`→` moves between
+cards, `Enter` acts and `Ctrl+K` moves, resizes or removes the selected card. Pick widgets from
+the gallery in Manage Widgets.
 
 **Omarchy menu.** Browse and search every entry, with confirmation before destructive actions.
 

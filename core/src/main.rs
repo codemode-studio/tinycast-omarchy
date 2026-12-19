@@ -11,6 +11,7 @@ mod net;
 mod omarchy;
 mod protocol;
 mod rates;
+mod system;
 mod widgets;
 
 use chrono::Utc;
@@ -182,6 +183,7 @@ fn main() {
         });
     }
 
+    let mut system = system::System::default();
     let stdin = std::io::stdin();
     for line in stdin.lock().lines() {
         let Ok(line) = line else { break };
@@ -291,6 +293,12 @@ fn main() {
                         output.send_value(&widgets.payload(&config.widgets, &env()));
                     });
                 }
+                continue;
+            }
+            Some("system") => {
+                let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+                system.sample(now_ms, &system::Sources::read());
+                output.send_value(&system.payload(now_ms));
                 continue;
             }
             Some("widgets-closed") => {

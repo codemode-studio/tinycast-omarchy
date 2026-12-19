@@ -59,20 +59,48 @@ Item {
   readonly property var currentPage: settings.pages.filter(function(p) { return p.id === settings.page })[0] || settings.pages[0]
   readonly property color pageColor: settings.currentPage.color
 
+  readonly property var placedWidgets: settings.widgets.slots || []
   readonly property var widgetCatalog: [
-    { id: "now-playing", title: "Now Playing", glyph: "󰝚", description: "" },
-    { id: "ai-usage", title: "AI Usage", glyph: "󰚩", description: "Weekly limits from Omarchy's agent usage." },
-    { id: "battery", title: "Battery", glyph: "󰁹", description: "" },
-    { id: "clocks", title: "Clocks", glyph: "󰥔", description: "" },
-    { id: "weather", title: "Weather", glyph: "󰖕", description: "Fetched from Open-Meteo while the launcher is open." },
-    { id: "stocks", title: "Stocks", glyph: "󰄪", description: "Fetched from Yahoo Finance while the launcher is open." }
+    { id: "weather", title: "Weather", glyph: "󰖕", tint: "#3D9BFF", description: "Hourly forecast from Open-Meteo, fetched while the launcher is open.",
+      sample: { place: "Lisbon", pages: [{ temperature: "24°C", glyph: "\u{F0595}", hour: "" }] } },
+    { id: "now-playing", title: "Now Playing", glyph: "󰝚", tint: "#FF375F", description: "See and control what's playing.",
+      sample: { title: "Nocturne Op. 9 No. 2", artist: "Frédéric Chopin", playing: true, canPrevious: true, canToggle: true, canNext: true, progress: 0.4 } },
+    { id: "clocks", title: "World Clocks", glyph: "󰥔", tint: "#FF9F0A", description: "Compare the time in other cities.",
+      sample: { rows: [{ label: "London", time: "09:00" }, { label: "Tokyo", time: "18:00" }, { label: "New York", time: "04:00" }] } },
+    { id: "ai-usage", title: "AI Usage", glyph: "󰚩", tint: "#E8457A", description: "Weekly plan limits from Omarchy's agent usage.",
+      sample: { rows: [{ name: "Claude", percent: 0.38 }, { name: "Codex", percent: 0.12 }] } },
+    { id: "stocks", title: "Stocks", glyph: "󰄪", tint: "#30B94D", description: "Quotes from Yahoo Finance, fetched while the launcher is open.",
+      sample: { quotes: [{ label: "AAPL", price: "231.40", change: 1.24 }, { label: "MSFT", price: "448.12", change: -0.53 }] } },
+    { id: "battery", title: "Battery", glyph: "󰁹", tint: "#30D158", description: "Charge level and time remaining.",
+      sample: { level: "82%", status: "󰂄 Charging", detail: "0h 40m to full" } },
+    { id: "network", title: "Network", glyph: "󰛳", tint: "#3D9BFF", description: "Track download and upload speeds.",
+      sample: { down: "847 kB/s", up: "606 kB/s", window: 60, points: settings.sampleSeries(function(i) { return [0.45 + 0.25 * Math.sin(i / 3), 0.35 + 0.2 * Math.cos(i / 4)] }) } },
+    { id: "memory", title: "Memory Usage", glyph: "󰍛", tint: "#BF5AF2", description: "See how much physical memory is in use.",
+      sample: { value: "10.93 GB", window: 60, points: settings.sampleSeries(function(i) { return [0.55 + 0.04 * Math.sin(i / 6)] }) } },
+    { id: "cpu", title: "CPU Usage", glyph: "󰻠", tint: "#2FB5A5", description: "Follow CPU activity across all cores.",
+      sample: { value: "22%", window: 60, points: settings.sampleSeries(function(i) { return [0.25 + 0.2 * Math.max(0, Math.sin(i / 2.5)) + 0.05 * Math.cos(i)] }) } }
   ]
-  readonly property var slotOptions: [
-    { label: "Off", value: "off" },
-    { label: "Left", value: "0" },
-    { label: "Middle", value: "1" },
-    { label: "Right", value: "2" }
-  ]
+
+  function sampleSeries(valuesAt) {
+    var points = []
+    for (var i = 0; i <= 60; i++) points.push([60 - i].concat(valuesAt(i)))
+    return points
+  }
+
+  function widgetInfo(id) {
+    return settings.widgetCatalog.filter(function(w) { return w.id === id })[0] || { title: id, glyph: "󰕮", tint: "#8E8E93" }
+  }
+
+  function isPlaced(id) {
+    return settings.placedWidgets.some(function(slot) { return slot.id === id })
+  }
+
+  function setWidgetSlots(change) {
+    settings.update(function(next) {
+      next.widgets = next.widgets || {}
+      next.widgets.slots = change(next.widgets.slots || [])
+    })
+  }
 
   readonly property var searchEngines: [
     { label: "Google", value: "https://www.google.com/search?q={query}" },
@@ -115,22 +143,6 @@ Item {
       entry.name = row.title
       if (!entry.alias && !entry.hotkey && entry.enabled !== false) delete next.items[row.key]
       else next.items[row.key] = entry
-    })
-  }
-
-  function widgetSlot(id) {
-    var slots = settings.widgets.slots || []
-    for (var i = 0; i < slots.length; i++) if (slots[i].indexOf(id) >= 0) return String(i)
-    return "off"
-  }
-
-  function setWidgetSlot(id, value) {
-    settings.update(function(next) {
-      next.widgets = next.widgets || {}
-      var slots = (next.widgets.slots || []).map(function(slot) { return slot.filter(function(w) { return w !== id }) })
-      while (slots.length < settings.slotOptions.length - 1) slots.push([])
-      if (value !== "off") slots[Number(value)].push(id)
-      next.widgets.slots = slots
     })
   }
 
@@ -1566,42 +1578,209 @@ Item {
     }
   }
 
+  component IconButton: Button {
+    foreground: settings.foreground
+    background: Util.alpha(settings.foreground, 0.08)
+    opacity: enabled ? 1 : 0.35
+  }
+
   Component {
     id: widgetsPage
 
     Column {
+      id: widgetsColumn
       width: parent ? parent.width : 0
+      readonly property real rowSpan: settings.placedWidgets.reduce(function(sum, slot) { return sum + slot.span }, 0)
 
       Card {
+        SettingRow {
+          title: "Show Widgets"
+          ToggleSwitch {
+            anchors.verticalCenter: parent.verticalCenter
+            checked: !settings.widgets.hidden
+            onToggled: settings.setWidgets("hidden", checked)
+          }
+        }
+
+        Item {
+          visible: settings.placedWidgets.length > 0
+          width: parent.width
+          height: visible ? Style.space(76) : 0
+
+          Row {
+            id: previewStrip
+            anchors.fill: parent
+            anchors.leftMargin: Style.space(16)
+            anchors.rightMargin: Style.space(16)
+            anchors.bottomMargin: Style.space(16)
+            spacing: Style.spacing.md
+            opacity: settings.widgets.hidden ? 0.4 : 1
+
+            Repeater {
+              model: settings.placedWidgets
+
+              Rectangle {
+                required property var modelData
+                readonly property var info: settings.widgetInfo(modelData.id)
+                width: (previewStrip.width - previewStrip.spacing * (settings.placedWidgets.length - 1)) * modelData.span / Math.max(1, widgetsColumn.rowSpan)
+                height: previewStrip.height
+                radius: Style.space(10)
+                color: Util.alpha(settings.foreground, 0.06)
+
+                Column {
+                  anchors.centerIn: parent
+                  width: parent.width - Style.spacing.lg * 2
+                  spacing: Style.spacing.sm
+
+                  IconTile {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    glyph: parent.parent.info.glyph
+                    tint: parent.parent.info.tint
+                  }
+
+                  Text {
+                    textFormat: Text.PlainText
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: parent.parent.info.title
+                    color: settings.foreground
+                    font.family: settings.fontFamily
+                    font.pixelSize: Style.font.body
+                    elide: Text.ElideRight
+                  }
+                }
+              }
+            }
+          }
+        }
+
         Repeater {
-          model: settings.widgetCatalog
+          model: settings.placedWidgets
 
           Column {
             required property var modelData
             required property int index
+            readonly property var info: settings.widgetInfo(modelData.id)
             width: parent.width
 
-            Separator { visible: index > 0 }
+            Separator {}
 
-            SettingRow {
-              glyph: modelData.glyph
-              title: modelData.title
-              description: modelData.description
-              Dropdown {
-                width: Style.space(150)
-                showLabel: false
-                value: settings.widgetSlot(modelData.id)
-                options: settings.slotOptions
-                onChanged: function(value) { settings.setWidgetSlot(modelData.id, value) }
+            Item {
+              width: parent.width
+              height: settings.rowHeight
+
+              IconTile {
+                id: placedIcon
+                anchors.left: parent.left
+                anchors.leftMargin: Style.space(16)
+                anchors.verticalCenter: parent.verticalCenter
+                glyph: parent.parent.info.glyph
+                tint: parent.parent.info.tint
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                anchors.left: placedIcon.right
+                anchors.leftMargin: Style.space(12)
+                anchors.right: placedControls.left
+                anchors.rightMargin: Style.space(12)
+                anchors.verticalCenter: parent.verticalCenter
+                text: parent.parent.info.title
+                color: settings.foreground
+                font.family: settings.fontFamily
+                font.pixelSize: Style.font.title
+                elide: Text.ElideRight
+              }
+
+              Row {
+                id: placedControls
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(16)
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.spacing.md
+
+                Text {
+                  textFormat: Text.PlainText
+                  anchors.verticalCenter: parent.verticalCenter
+                  width: Style.space(44)
+                  horizontalAlignment: Text.AlignRight
+                  text: Results.spanLabel(modelData.span)
+                  color: settings.foreground
+                  font.family: settings.fontFamily
+                  font.pixelSize: Style.font.title
+                }
+
+                IconButton {
+                  iconText: "󰍴"
+                  tooltipText: "Narrower"
+                  enabled: modelData.span > Results.WIDGET_SPANS[0]
+                  onClicked: settings.setWidgetSlots(function(slots) { return Results.resizeWidget(slots, modelData.id, -1) })
+                }
+
+                IconButton {
+                  iconText: "󰐕"
+                  tooltipText: "Wider"
+                  enabled: modelData.span < Results.WIDGET_SPANS[Results.WIDGET_SPANS.length - 1]
+                  onClicked: settings.setWidgetSlots(function(slots) { return Results.resizeWidget(slots, modelData.id, 1) })
+                }
+
+                IconButton {
+                  iconText: Commons.I18n.rightToLeft ? "󰅂" : "󰅁"
+                  tooltipText: "Move Left"
+                  enabled: index > 0
+                  onClicked: settings.setWidgetSlots(function(slots) { return Results.moveWidget(slots, modelData.id, -1) })
+                }
+
+                IconButton {
+                  iconText: Commons.I18n.rightToLeft ? "󰅁" : "󰅂"
+                  tooltipText: "Move Right"
+                  enabled: index < settings.placedWidgets.length - 1
+                  onClicked: settings.setWidgetSlots(function(slots) { return Results.moveWidget(slots, modelData.id, 1) })
+                }
+
+                IconButton {
+                  iconText: "󰍷"
+                  tooltipText: "Remove"
+                  onClicked: settings.setWidgetSlots(function(slots) { return Results.removeWidget(slots, modelData.id) })
+                }
               }
             }
           }
         }
       }
 
-      SectionTitle { text: "Clocks" }
+      Text {
+        textFormat: Text.PlainText
+        width: parent.width
+        topPadding: Style.spacing.lg
+        leftPadding: Style.spacing.lg
+        text: "Choose up to four widgets.\nWith search empty, press ↑ for widgets or ↓ for results."
+        color: settings.muted
+        font.family: settings.fontFamily
+        font.pixelSize: Style.font.body
+        lineHeight: 1.3
+      }
+
+      SectionTitle { visible: settings.isPlaced("weather"); text: "Weather" }
 
       Card {
+        visible: settings.isPlaced("weather")
+        SettingRow {
+          title: "Location"
+          Field {
+            width: Style.space(280)
+            anchors.verticalCenter: parent.verticalCenter
+            placeholderText: "Omarchy's location"
+            text: settings.widgets.location || ""
+            onEditingFinished: settings.setWidgets("location", text.trim())
+          }
+        }
+      }
+
+      SectionTitle { visible: settings.isPlaced("clocks"); text: "World Clocks" }
+
+      Card {
+        visible: settings.isPlaced("clocks")
         SettingRow {
           title: "Cities"
           description: "Separate cities with commas."
@@ -1615,24 +1794,10 @@ Item {
         }
       }
 
-      SectionTitle { text: "Weather" }
+      SectionTitle { visible: settings.isPlaced("stocks"); text: "Stocks" }
 
       Card {
-        SettingRow {
-          title: "Location"
-          Field {
-            width: Style.space(280)
-            anchors.verticalCenter: parent.verticalCenter
-            placeholderText: "Omarchy's location"
-            text: settings.widgets.location || ""
-            onEditingFinished: settings.setWidgets("location", text.trim())
-          }
-        }
-      }
-
-      SectionTitle { text: "Stocks" }
-
-      Card {
+        visible: settings.isPlaced("stocks")
         SettingRow {
           title: "Symbols"
           description: "Up to three, separated by commas."
@@ -1642,6 +1807,102 @@ Item {
             placeholderText: "AAPL, MSFT"
             text: (settings.widgets.stocks || []).join(", ")
             onEditingFinished: settings.setWidgets("stocks", settings.commaList(text))
+          }
+        }
+      }
+
+      SectionTitle { text: "Widget Gallery" }
+
+      Card {
+        Grid {
+          id: gallery
+          x: Style.space(16)
+          width: parent.width - Style.space(32)
+          topPadding: Style.space(16)
+          bottomPadding: Style.space(8)
+          columns: 2
+          columnSpacing: Style.space(16)
+          rowSpacing: Style.space(8)
+
+          Repeater {
+            model: settings.widgetCatalog
+
+            Column {
+              id: entry
+              required property var modelData
+              readonly property bool placed: settings.isPlaced(modelData.id)
+              width: (gallery.width - gallery.columnSpacing) / 2
+              spacing: Style.spacing.md
+              bottomPadding: Style.space(12)
+
+              WidgetCard {
+                width: parent.width
+                height: settings.app ? settings.app.widgetHeight : Style.space(78)
+                kind: entry.modelData.id
+                model: entry.modelData.sample
+                interactive: false
+                active: entry.placed
+                activeBorder: settings.accent
+                foreground: settings.foreground
+                muted: settings.muted
+                up: settings.app ? settings.app.up : settings.accent
+                danger: settings.danger
+                fontFamily: Style.font.menuFamily
+              }
+
+              Item {
+                width: parent.width
+                height: Math.max(entryTitle.implicitHeight, entryButton.height)
+
+                Text {
+                  id: entryCheck
+                  visible: entry.placed
+                  anchors.left: parent.left
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: "󰄴"
+                  color: settings.accent
+                  font.family: Style.font.menuFamily
+                  font.pixelSize: Style.font.title
+                }
+
+                Text {
+                  id: entryTitle
+                  textFormat: Text.PlainText
+                  anchors.left: entry.placed ? entryCheck.right : parent.left
+                  anchors.leftMargin: entry.placed ? Style.spacing.md : 0
+                  anchors.right: entryButton.left
+                  anchors.rightMargin: Style.spacing.md
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: entry.modelData.title
+                  color: settings.foreground
+                  font.family: settings.fontFamily
+                  font.pixelSize: Style.font.title
+                  font.bold: true
+                  elide: Text.ElideRight
+                }
+
+                IconButton {
+                  id: entryButton
+                  anchors.right: parent.right
+                  anchors.verticalCenter: parent.verticalCenter
+                  text: entry.placed ? "Remove" : "Add"
+                  enabled: entry.placed || settings.placedWidgets.length < Results.MAX_WIDGETS
+                  onClicked: settings.setWidgetSlots(function(slots) {
+                    return entry.placed ? Results.removeWidget(slots, entry.modelData.id) : Results.placeWidget(slots, entry.modelData.id)
+                  })
+                }
+              }
+
+              Text {
+                textFormat: Text.PlainText
+                width: parent.width
+                text: entry.modelData.description
+                color: settings.muted
+                font.family: settings.fontFamily
+                font.pixelSize: Style.font.body
+                wrapMode: Text.Wrap
+              }
+            }
           }
         }
       }

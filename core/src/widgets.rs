@@ -19,6 +19,7 @@ const USAGE_ROWS: usize = 3;
 const STOCK_ROWS: usize = 3;
 const CLOCK_ROWS: usize = 3;
 const FALLBACK_CLOCKS: &[&str] = &["London", "New York", "Tokyo"];
+const FORECAST_HOURS: usize = 3;
 
 pub struct Paths {
     pub usage: PathBuf,
@@ -29,9 +30,15 @@ pub struct Paths {
 #[derive(Clone, Debug, PartialEq)]
 struct Weather {
     place: String,
+    fahrenheit: bool,
+    now: Hour,
+    hours: Vec<Hour>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Hour {
+    time: String,
     temperature: f64,
-    high: f64,
-    low: f64,
     code: u32,
     day: bool,
 }
@@ -78,7 +85,7 @@ impl Widgets {
         if widgets.placed("weather") {
             let key = self.location_key(widgets);
             out["weather"] = match self.weather.lock().ok().as_deref().and_then(|c| c.as_ref().filter(|c| c.key == key)) {
-                Some(Cached { value: Ok(weather), .. }) => weather_json(weather),
+                Some(Cached { value: Ok(weather), .. }) => weather_json(weather, env.h24),
                 Some(Cached { value: Err(error), .. }) => json!({ "error": error }),
                 None if key.is_empty() => json!({ "error": "Set a location in Manage Widgets" }),
                 None => Value::Null,
@@ -155,18 +162,13 @@ impl Widgets {
         }
         let units = if place.fahrenheit { "&temperature_unit=fahrenheit" } else { "" };
         let url = format!(
-            "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1{units}",
-            place.latitude, place.longitude
+            "https://api.open-meteo.com/v1/forecast?latitude={}&longitude={}&current=temperature_2m,weather_code,is_day&hourly=temperature_2m,weather_code,is_day&timezone=auto&forecast_hours={}{units}",
+            place.latitude,
+            place.longitude,
+            FORECAST_HOURS + 1
         );
         let forecast: Forecast = net::get_json(&url).map_err(|_| "Weather unavailable".to_string())?;
-        Ok(Weather {
-            place: place.name,
-            temperature: forecast.current.temperature_2m,
-            high: forecast.daily.temperature_2m_max.first().copied().unwrap_or(forecast.current.temperature_2m),
-            low: forecast.daily.temperature_2m_min.first().copied().unwrap_or(forecast.current.temperature_2m),
-            code: forecast.current.weather_code,
-            day: forecast.current.is_day != 0,
-        })
+        Ok(forecast.into_weather(place.name, place.fahrenheit))
     }
 
     fn place(&self, widgets: &config::Widgets) -> Result<Place, String> {
@@ -253,7 +255,8 @@ struct GeoResult {
 #[derive(Deserialize)]
 struct Forecast {
     current: Current,
-    daily: Daily,
+    #[serde(default)]
+    hourly: Hourly,
 }
 
 #[derive(Deserialize)]
@@ -263,10 +266,29 @@ struct Current {
     is_day: u8,
 }
 
-#[derive(Deserialize)]
-struct Daily {
-    temperature_2m_max: Vec<f64>,
-    temperature_2m_min: Vec<f64>,
+#[derive(Deserialize, Default)]
+struct Hourly {
+    time: Vec<String>,
+    temperature_2m: Vec<f64>,
+    weather_code: Vec<u32>,
+    is_day: Vec<u8>,
+}
+
+impl Forecast {
+    fn into_weather(self, place: String, fahrenheit: bool) -> Weather {
+        let hourly = self.hourly;
+        let hours = (1..hourly.time.len().min(hourly.temperature_2m.len()).min(hourly.weather_code.len()))
+            .take(FORECAST_HOURS)
+            .map(|i| Hour {
+                time: hourly.time[i].clone(),
+                temperature: hourly.temperature_2m[i],
+                code: hourly.weather_code[i],
+                day: hourly.is_day.get(i).is_none_or(|day| *day != 0),
+            })
+            .collect();
+        let now = Hour { time: String::new(), temperature: self.current.temperature_2m, code: self.current.weather_code, day: self.current.is_day != 0 };
+        Weather { place, fahrenheit, now, hours }
+    }
 }
 
 fn geocode(name: &str) -> Result<Place, String> {
@@ -301,16 +323,34 @@ fn condition(code: u32, day: bool) -> (&'static str, &'static str) {
     }
 }
 
-fn weather_json(weather: &Weather) -> Value {
-    let (label, glyph) = condition(weather.code, weather.day);
+fn weather_json(weather: &Weather, h24: bool) -> Value {
+    let unit = if weather.fahrenheit { "°F" } else { "°C" };
+    let page = |hour: &Hour| {
+        let (label, glyph) = condition(hour.code, hour.day);
+        json!({
+            "temperature": format!("{}{unit}", hour.temperature.round()),
+            "condition": label,
+            "glyph": glyph,
+            "hour": hour_label(&hour.time, h24),
+        })
+    };
     json!({
         "place": weather.place,
-        "temperature": weather.temperature.round(),
-        "high": weather.high.round(),
-        "low": weather.low.round(),
-        "condition": label,
-        "glyph": glyph,
+        "pages": std::iter::once(&weather.now).chain(&weather.hours).map(page).collect::<Vec<_>>(),
     })
+}
+
+fn hour_label(time: &str, h24: bool) -> String {
+    let Some(hour) = time.split_once('T').and_then(|(_, clock)| clock.get(..2)?.parse::<u32>().ok()) else {
+        return String::new();
+    };
+    match (h24, hour) {
+        (true, _) => format!("{hour:02}:00"),
+        (false, 0) => "12 AM".into(),
+        (false, 1..=11) => format!("{hour} AM"),
+        (false, 12) => "12 PM".into(),
+        (false, _) => format!("{} PM", hour - 12),
+    }
 }
 
 fn stock_json(quote: &Intraday) -> Value {
@@ -435,9 +475,9 @@ mod tests {
         let dir = temp_dir("network");
         std::fs::write(dir.join("weather.json"), r#"{"name": "Jurere", "latitude": -27.4, "longitude": -48.5}"#).unwrap();
         let mut widgets = config::Widgets::default();
-        widgets.slots[1].push("weather".into());
+        widgets.slots[1].id = "weather".into();
         assert!(store(&dir).stale(&widgets));
-        widgets.slots[1] = vec!["stocks".into()];
+        widgets.slots[1].id = "stocks".into();
         assert!(store(&dir).stale(&widgets));
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -446,7 +486,7 @@ mod tests {
     fn a_closed_launcher_starts_no_fetch() {
         let dir = temp_dir("closed");
         let mut widgets = config::Widgets::default();
-        widgets.slots[0] = vec!["stocks".into()];
+        widgets.slots[0].id = "stocks".into();
         let widgets_store = store(&dir);
         widgets_store.refresh(&widgets);
         assert!(widgets_store.stocks.lock().unwrap().is_empty());
@@ -457,11 +497,27 @@ mod tests {
     fn weather_without_any_location_says_how_to_set_one() {
         let dir = temp_dir("nowhere");
         let mut widgets = config::Widgets::default();
-        widgets.slots[0] = vec!["weather".into()];
+        widgets.slots[0].id = "weather".into();
         let widgets_store = store(&dir);
         assert!(!widgets_store.stale(&widgets));
         assert_eq!(widgets_store.payload(&widgets, &env())["weather"]["error"], "Set a location in Manage Widgets");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn weather_pages_through_the_next_hours() {
+        let forecast: Forecast = serde_json::from_str(
+            r#"{"current": {"temperature_2m": 24.5, "weather_code": 3, "is_day": 1},
+                "hourly": {"time": ["2026-12-19T18:00", "2026-12-19T19:00", "2026-12-19T20:00", "2026-12-19T21:00"],
+                           "temperature_2m": [24.4, 24.0, 23.5, 23.2], "weather_code": [3, 3, 2, 2], "is_day": [1, 1, 0, 0]}}"#,
+        )
+        .unwrap();
+        let weather = weather_json(&forecast.into_weather("Florianópolis".into(), false), true);
+        let pages = weather["pages"].as_array().unwrap();
+        assert_eq!(pages.len(), 4);
+        assert_eq!((pages[0]["temperature"].as_str(), pages[0]["hour"].as_str()), (Some("25°C"), Some("")));
+        assert_eq!((pages[3]["temperature"].as_str(), pages[3]["hour"].as_str()), (Some("23°C"), Some("21:00")));
+        assert_eq!(hour_label("2026-12-19T21:00", false), "9 PM");
     }
 
     #[test]
